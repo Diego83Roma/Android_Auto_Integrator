@@ -4,6 +4,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
+import java.util.zip.ZipFile
 
 class ApkManifestAnalyzer(private val context: android.content.Context) {
     fun analyze(paths: List<String>): String {
@@ -15,6 +16,12 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
         val componentLines = mutableListOf<String>()
         val packages = linkedSetOf<String>()
         val metadata = linkedSetOf<String>()
+        val componentMetadata = linkedSetOf<String>()
+        val dexEntries = linkedSetOf<String>()
+        val xmlEntries = linkedSetOf<String>()
+        val nativeLibraries = linkedSetOf<String>()
+        val archiveNotes = mutableListOf<String>()
+        val signals = linkedSetOf<String>()
 
         paths.forEachIndexed { index, path ->
             val file = File(path)
@@ -22,39 +29,78 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
                 reports += "FILE ${index + 1}: non leggibile: $path"
                 return@forEachIndexed
             }
+
             val info: PackageInfo? = try {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
             } catch (e: Exception) {
-                reports += "FILE ${index + 1}: errore lettura: ${e.message}"
+                reports += "FILE ${index + 1}: errore lettura Manifest: ${e.message}"
                 null
             }
+
             if (info == null) {
                 reports += "FILE ${index + 1}: Android non ha riconosciuto un APK valido."
                 return@forEachIndexed
             }
+
             packages += info.packageName ?: "pacchetto sconosciuto"
             info.requestedPermissions?.forEach { permissions += it }
             info.applicationInfo?.metaData?.keySet()?.forEach { metadata += it }
 
             fun addComponents(kind: String, items: Array<out android.content.pm.ComponentInfo>?) {
-                items?.forEach { c ->
-                    componentLines += "$kind: ${c.name} | exported=${c.exported} | enabled=${c.enabled}"
+                items?.forEach { component ->
+                    componentLines += "$kind: ${component.name} | exported=${component.exported} | enabled=${component.enabled}"
+                    component.metaData?.keySet()?.forEach { key ->
+                        componentMetadata += "$kind ${component.name}: $key"
+                    }
                 }
             }
+
             addComponents("ACTIVITY", info.activities)
             addComponents("SERVICE", info.services)
             addComponents("RECEIVER", info.receivers)
             addComponents("PROVIDER", info.providers)
+
+            try {
+                ZipFile(file).use { zip ->
+                    val names = zip.entries().asSequence().map { it.name }.toList()
+                    if (names.contains("AndroidManifest.xml")) {
+                        archiveNotes += "FILE ${index + 1}: AndroidManifest.xml presente (formato APK/binario)."
+                    }
+                    names.filter { it.matches(Regex("classes(\\d*)\\.dex")) }
+                        .forEach { dexEntries += it }
+                    names.filter {
+                        it.endsWith(".xml", ignoreCase = true) &&
+                            (it.startsWith("res/") || it.startsWith("assets/"))
+                    }.forEach { xmlEntries += it }
+                    names.filter {
+                        it.startsWith("lib/") && it.endsWith(".so", ignoreCase = true)
+                    }.forEach { nativeLibraries += it }
+                }
+            } catch (e: Exception) {
+                archiveNotes += "FILE ${index + 1}: inventario ZIP non riuscito: ${e.message}"
+            }
         }
 
-        val allText = (componentLines + permissions + metadata).joinToString("\n").lowercase()
-        val signals = mutableListOf<String>()
-        if (allText.contains("carappservice") || allText.contains("androidx.car.app")) signals += "Riferimenti AndroidX Car App rilevati"
-        if (allText.contains("category_projection") || allText.contains("projection")) signals += "Nomi o riferimenti Projection presenti nei componenti/permessi"
-        if (allText.contains("mediabrowser") || allText.contains("mediasession") || allText.contains("media")) signals += "Componenti o permessi relativi a Media rilevati"
-        if (allText.contains("media_projection")) signals += "Permessi MediaProjection rilevati (cattura schermo, non prova di Projection Android Auto)"
-        if (allText.contains("navigation_templates")) signals += "Permesso Navigation Templates rilevato"
+        val allText = (componentLines + permissions + metadata + componentMetadata +
+            dexEntries + xmlEntries + nativeLibraries).joinToString("\n").lowercase()
+
+        if (allText.contains("carappservice") || allText.contains("androidx.car.app"))
+            signals += "Riferimenti AndroidX Car App rilevati"
+        if (allText.contains("category_projection") || allText.contains("projection"))
+            signals += "Nomi o riferimenti Projection presenti nei dati analizzati"
+        if (allText.contains("mediabrowser") || allText.contains("mediasession") || allText.contains("media"))
+            signals += "Componenti, permessi o file relativi a Media rilevati"
+        if (allText.contains("media_projection"))
+            signals += "Riferimenti MediaProjection rilevati: non equivalgono a Projection Android Auto"
+        if (allText.contains("navigation_templates"))
+            signals += "Riferimento Navigation Templates rilevato"
+        if (dexEntries.isNotEmpty())
+            signals += "Codice DEX presente: contenuto non ancora decompilato"
+        if (nativeLibraries.isNotEmpty())
+            signals += "Librerie native .so presenti: contenuto non ancora analizzato"
+        if (xmlEntries.isNotEmpty())
+            signals += "Risorse XML individuate: contenuto non ancora decodificato"
 
         return buildString {
             appendLine("ANDROID AUTO INTEGRATOR — RAPPORTO ANALISI APK")
@@ -62,29 +108,54 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             appendLine("Dispositivo: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine()
             appendLine("PACCHETTI")
-            packages.forEach { appendLine("• $it") }
+            if (packages.isEmpty()) appendLine("Nessun pacchetto riconosciuto.")
+            else packages.forEach { appendLine("• $it") }
             reports.forEach { appendLine(it) }
+
             appendLine()
             appendLine("PERMESSI RICHIESTI (${permissions.size})")
-            permissions.sorted().forEach { appendLine("• $it") }
+            if (permissions.isEmpty()) appendLine("Nessun permesso esposto dal parser.")
+            else permissions.sorted().forEach { appendLine("• $it") }
+
             appendLine()
             appendLine("METADATA APPLICATION")
             if (metadata.isEmpty()) appendLine("Nessuna metadata esposta dal parser.")
             else metadata.sorted().forEach { appendLine("• $it") }
+
+            appendLine()
+            appendLine("METADATA COMPONENTI")
+            if (componentMetadata.isEmpty()) appendLine("Nessuna metadata di componente esposta dal parser.")
+            else componentMetadata.sorted().forEach { appendLine("• $it") }
+
             appendLine()
             appendLine("COMPONENTI")
             if (componentLines.isEmpty()) appendLine("Nessun componente esposto dal parser.")
             else componentLines.sorted().forEach { appendLine("• $it") }
+
+            appendLine()
+            appendLine("INVENTARIO ARCHIVIO APK")
+            if (dexEntries.isEmpty()) appendLine("DEX: nessun file individuato.")
+            else appendLine("DEX (${dexEntries.size}): " + dexEntries.sorted().joinToString(", "))
+            if (xmlEntries.isEmpty()) appendLine("Risorse XML: nessun file individuato.")
+            else appendLine("Risorse XML (${xmlEntries.size}): " + xmlEntries.sorted().take(80).joinToString(", ") +
+                if (xmlEntries.size > 80) " … (elenco limitato a 80)" else "")
+            if (nativeLibraries.isEmpty()) appendLine("Librerie native: nessuna individuata.")
+            else appendLine("Librerie native (${nativeLibraries.size}): " + nativeLibraries.sorted().joinToString(", "))
+            archiveNotes.forEach { appendLine(it) }
+
             appendLine()
             appendLine("INDIZI RILEVATI")
             if (signals.isEmpty()) appendLine("Nessun indizio noto rilevato dai campi disponibili.")
-            else signals.distinct().forEach { appendLine("• $it") }
+            else signals.forEach { appendLine("• $it") }
+
             appendLine()
             appendLine("LIMITI IMPORTANTI")
-            appendLine("Questa prima analisi legge i metadati APK esposti da Android: pacchetto, permessi, componenti e metadata.")
-            appendLine("Non estrae ancora tutti gli intent-filter, le risorse XML, il contenuto DEX o le librerie native.")
-            appendLine("Non dichiara compatibilità Android Auto sulla sola presenza di nomi o permessi.")
-            appendLine("Media, Car App, Projection Android Auto e MediaProjection per cattura schermo sono capacità distinte.")
+            appendLine("Questa versione legge i metadati esposti da Android e inventaria i contenuti ZIP dell'APK.")
+            appendLine("Gli intent-filter del Manifest binario non sono ancora decodificati.")
+            appendLine("Le risorse XML sono elencate ma non interpretate; il DEX non è decompilato.")
+            appendLine("Le librerie native sono elencate ma non analizzate.")
+            appendLine("Gli indizi sono euristici: non certificano compatibilità o approvazione Android Auto.")
+            appendLine("Media, Android Auto Car App, Projection e MediaProjection sono capacità distinte.")
             appendLine("Nessun APK originale è stato modificato.")
         }
     }
