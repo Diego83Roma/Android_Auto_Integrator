@@ -58,9 +58,9 @@ jobs:
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
           m = m.replace('    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
-                        '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />', 1)
-          m = m.replace('        <activity\\n            android:name=".MainActivity"',
-                        '        <activity android:name=".InstalledAppsActivity" android:exported="false" />\\n        <activity\\n            android:name=".MainActivity"', 1)
+                        '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />', 1)
+          m = m.replace('        <activity\n            android:name=".MainActivity"',
+                        '        <activity android:name=".InstalledAppsActivity" android:exported="false" />\n        <activity\n            android:name=".MainActivity"', 1)
           manifest.write_text(m)
           gradle = root / "app/build.gradle.kts"
           g = gradle.read_text().replace("versionCode = 4", "versionCode = 6").replace('versionName = "0.4.0"', 'versionName = "0.6.0"')
