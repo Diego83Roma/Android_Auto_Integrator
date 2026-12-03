@@ -69,7 +69,16 @@ jobs:
                             onDismissRequest = { analysisReport = null },
                             title = { Text("Rapporto analisi APK") },
                             text = { Text(analysisReport.orEmpty(), modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) },
-                            confirmButton = { TextButton(onClick = { analysisReport = null }) { Text("Chiudi") } }
+                            confirmButton = {
+                                Column {
+                                    TextButton(onClick = {
+                                        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Report analisi APK", analysisReport.orEmpty()))
+                                        android.widget.Toast.makeText(this@MainActivity, "Report copiato negli appunti", android.widget.Toast.LENGTH_SHORT).show()
+                                    }) { Text("Copia report completo") }
+                                    TextButton(onClick = { analysisReport = null }) { Text("Chiudi") }
+                                }
+                            }
                         )
                     }
           '''
