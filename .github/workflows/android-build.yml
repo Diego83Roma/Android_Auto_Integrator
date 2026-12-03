@@ -27,6 +27,7 @@ jobs:
           unzip -q "$archive" -d extracted
           project_dir="extracted/AndroidAutoIntegrator-0.5.0"
           cp patch/0.6.0/InstalledAppsActivity.kt "$project_dir/app/src/main/java/com/androidautointegrator/InstalledAppsActivity.kt"
+          cp patch/0.6.0/ApkManifestAnalyzer.kt "$project_dir/app/src/main/java/com/androidautointegrator/ApkManifestAnalyzer.kt"
           python3 - <<'PY'
           from pathlib import Path
           root = Path("extracted/AndroidAutoIntegrator-0.5.0")
@@ -43,6 +44,8 @@ jobs:
               }
           '''
           if anchor not in s: raise SystemExit("MainActivity status anchor missing")
+          s = s.replace(anchor, '    private var preparedApkPaths by mutableStateOf<List<String>>(emptyList())\n    private var analysisReport by mutableStateOf<String?>(null)\n' + anchor, 1)
+          launcher = launcher.replace('status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."', 'preparedApkPaths = files\n                      status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."')
           s = s.replace(anchor, launcher + anchor, 1)
           needle = 'Text("Seleziona archivio XAPK / APKS / APKM / ZIP")'
           idx = s.index(needle)
@@ -53,6 +56,26 @@ jobs:
                     }) { Text("App installate sul telefono") }
           '''
           s = s[:end + 1] + button + s[end + 1:]
+          analysis_button = '''
+                    OutlinedButton(enabled = preparedApkPaths.isNotEmpty(), onClick = {
+                        analysisReport = runCatching { ApkManifestAnalyzer(this@MainActivity).analyze(preparedApkPaths) }
+                            .getOrElse { "Analisi non riuscita: ${it.message}" }
+                    }) { Text("Avvia analisi APK") }
+          '''
+          s = s.replace(button, button + analysis_button, 1)
+          dialog = '''
+                    if (analysisReport != null) {
+                        AlertDialog(
+                            onDismissRequest = { analysisReport = null },
+                            title = { Text("Rapporto analisi APK") },
+                            text = { Text(analysisReport.orEmpty(), modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) },
+                            confirmButton = { TextButton(onClick = { analysisReport = null }) { Text("Chiudi") } }
+                        )
+                    }
+          '''
+          status_line = '                    Text(status, style = MaterialTheme.typography.bodyMedium)'
+          if status_line not in s: raise SystemExit("Status display anchor missing")
+          s = s.replace(status_line, dialog + status_line, 1)
           # Make the entire main screen vertically scrollable (not only the app picker).
           if "import androidx.compose.foundation.verticalScroll" not in s:
               s = s.replace("import androidx.compose.foundation.layout.*",
@@ -71,7 +94,7 @@ jobs:
                         '        <activity android:name=".InstalledAppsActivity" android:exported="false" />\n        <activity\n            android:name=".MainActivity"', 1)
           manifest.write_text(m)
           gradle = root / "app/build.gradle.kts"
-          g = gradle.read_text().replace("versionCode = 4", "versionCode = 6").replace('versionName = "0.4.0"', 'versionName = "0.6.0"')
+          g = gradle.read_text().replace("versionCode = 4", "versionCode = 7").replace('versionName = "0.4.0"', 'versionName = "0.7.0"')
           gradle.write_text(g)
           PY
           test -f "$project_dir/settings.gradle.kts"
