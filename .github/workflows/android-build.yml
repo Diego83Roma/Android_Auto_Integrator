@@ -110,7 +110,7 @@ jobs:
           '''
           status_line = '                    Text(status, style = MaterialTheme.typography.bodyMedium)'
           if status_line not in s: raise SystemExit("Status display anchor missing")
-          s = s.replace(status_line, dialog + status_line + '\\n                    AiConsultationPanel(report = analysisReport.orEmpty())', 1)
+          s = s.replace(status_line, dialog + status_line + '\n                    AiConsultationPanel(report = analysisReport.orEmpty())', 1)
           # Make the entire main screen vertically scrollable (not only the app picker).
           if "import androidx.compose.foundation.verticalScroll" not in s:
               s = s.replace("import androidx.compose.foundation.layout.*",
@@ -124,7 +124,7 @@ jobs:
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
           if 'android.permission.INTERNET' not in m:
-              m = m.replace('<application', '    <uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+              m = m.replace('<application', '    <uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
           m = m.replace('    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
                         '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />', 1)
           m = m.replace('        <activity\n            android:name=".MainActivity"',
