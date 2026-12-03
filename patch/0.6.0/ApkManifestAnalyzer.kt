@@ -21,6 +21,7 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
         val xmlEntries = linkedSetOf<String>()
         val nativeLibraries = linkedSetOf<String>()
         val archiveNotes = mutableListOf<String>()
+        val manifestDetails = linkedSetOf<String>()
         val signals = linkedSetOf<String>()
 
         paths.forEachIndexed { index, path ->
@@ -60,6 +61,47 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             addComponents("SERVICE", info.services)
             addComponents("RECEIVER", info.receivers)
             addComponents("PROVIDER", info.providers)
+
+            // Decode the binary APK manifest using the public Android 15+ API.
+            if (Build.VERSION.SDK_INT >= 35) {
+                try {
+                    context.packageManager.parseAndroidManifest(file) { parser ->
+                        var currentComponent = "componente non specificato"
+                        var insideIntentFilter = false
+                        var event = parser.eventType
+                        while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                            when (event) {
+                                org.xmlpull.v1.XmlPullParser.START_TAG -> {
+                                    val tag = parser.name
+                                    if (tag in setOf("activity", "activity-alias", "service", "receiver", "provider")) {
+                                        currentComponent = parser.getAttributeValue("http://schemas.android.com/apk/res/android", "name")
+                                            ?: currentComponent
+                                    }
+                                    if (tag == "intent-filter") {
+                                        insideIntentFilter = true
+                                        manifestDetails += "INTENT-FILTER — $currentComponent"
+                                    } else if (insideIntentFilter && tag in setOf("action", "category", "data")) {
+                                        val attrs = (0 until parser.attributeCount).mapNotNull { i ->
+                                            val name = parser.getAttributeName(i)
+                                            val value = parser.getAttributeValue(i)
+                                            if (value != null) "$name=$value" else null
+                                        }
+                                        manifestDetails += "  $tag: ${attrs.joinToString(", ")}"
+                                    }
+                                }
+                                org.xmlpull.v1.XmlPullParser.END_TAG -> {
+                                    if (parser.name == "intent-filter") insideIntentFilter = false
+                                }
+                            }
+                            event = parser.next()
+                        }
+                    }
+                } catch (e: Exception) {
+                    archiveNotes += "FILE ${index + 1}: decodifica Manifest/intent-filter non riuscita: ${e.message}"
+                }
+            } else {
+                archiveNotes += "FILE ${index + 1}: decodifica intent-filter disponibile da Android 15/API 35."
+            }
 
             try {
                 ZipFile(file).use { zip ->
@@ -133,6 +175,11 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             else componentLines.sorted().forEach { appendLine("• $it") }
 
             appendLine()
+            appendLine("INTENT-FILTER E DICHIARAZIONI MANIFEST")
+            if (manifestDetails.isEmpty()) appendLine("Nessun intent-filter decodificato o API non disponibile.")
+            else manifestDetails.forEach { appendLine(it) }
+
+            appendLine()
             appendLine("INVENTARIO ARCHIVIO APK")
             if (dexEntries.isEmpty()) appendLine("DEX: nessun file individuato.")
             else appendLine("DEX (${dexEntries.size}): " + dexEntries.sorted().joinToString(", "))
@@ -151,7 +198,7 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             appendLine()
             appendLine("LIMITI IMPORTANTI")
             appendLine("Questa versione legge i metadati esposti da Android e inventaria i contenuti ZIP dell'APK.")
-            appendLine("Gli intent-filter del Manifest binario non sono ancora decodificati.")
+            appendLine("Gli intent-filter vengono decodificati tramite PackageManager su Android 15/API 35 o superiore.")
             appendLine("Le risorse XML sono elencate ma non interpretate; il DEX non è decompilato.")
             appendLine("Le librerie native sono elencate ma non analizzate.")
             appendLine("Gli indizi sono euristici: non certificano compatibilità o approvazione Android Auto.")
