@@ -19,18 +19,18 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
         paths.forEachIndexed { index, path ->
             val file = File(path)
             if (!file.isFile || !file.canRead()) {
-                reports += "FILE \${index + 1}: non leggibile: $path"
+                reports += "FILE ${index + 1}: non leggibile: $path"
                 return@forEachIndexed
             }
             val info: PackageInfo? = try {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
             } catch (e: Exception) {
-                reports += "FILE \${index + 1}: errore lettura: \${e.message}"
+                reports += "FILE ${index + 1}: errore lettura: ${e.message}"
                 null
             }
             if (info == null) {
-                reports += "FILE \${index + 1}: Android non ha riconosciuto un APK valido."
+                reports += "FILE ${index + 1}: Android non ha riconosciuto un APK valido."
                 return@forEachIndexed
             }
             packages += info.packageName ?: "pacchetto sconosciuto"
@@ -39,7 +39,7 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
 
             fun addComponents(kind: String, items: Array<out android.content.pm.ComponentInfo>?) {
                 items?.forEach { c ->
-                    componentLines += "$kind: \${c.name} | exported=\${c.exported} | enabled=\${c.enabled}" +
+                    componentLines += "$kind: ${c.name} | exported=${c.exported} | enabled=${c.enabled}" +
                         (c.permission?.let { " | permission=$it" } ?: "")
                 }
             }
@@ -59,14 +59,14 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
 
         return buildString {
             appendLine("ANDROID AUTO INTEGRATOR — RAPPORTO ANALISI APK")
-            appendLine("File analizzati: \${paths.size}")
-            appendLine("Dispositivo: Android \${Build.VERSION.RELEASE} (API \${Build.VERSION.SDK_INT})")
+            appendLine("File analizzati: ${paths.size}")
+            appendLine("Dispositivo: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine()
             appendLine("PACCHETTI")
             packages.forEach { appendLine("• $it") }
             reports.forEach { appendLine(it) }
             appendLine()
-            appendLine("PERMESSI RICHIESTI (\${permissions.size})")
+            appendLine("PERMESSI RICHIESTI (${permissions.size})")
             permissions.sorted().forEach { appendLine("• $it") }
             appendLine()
             appendLine("METADATA APPLICATION")
