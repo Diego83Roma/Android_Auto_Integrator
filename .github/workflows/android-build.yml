@@ -29,6 +29,7 @@ jobs:
           cp patch/0.6.0/InstalledAppsActivity.kt "$project_dir/app/src/main/java/com/androidautointegrator/InstalledAppsActivity.kt"
           cp patch/0.6.0/ApkManifestAnalyzer.kt "$project_dir/app/src/main/java/com/androidautointegrator/ApkManifestAnalyzer.kt"
           cp patch/0.6.0/StaticApkInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/StaticApkInspector.kt"
+          cp patch/0.6.0/DeepApkInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/DeepApkInspector.kt"
           python3 - <<'PY'
           from pathlib import Path
           root = Path("extracted/AndroidAutoIntegrator-0.5.0")
@@ -59,7 +60,7 @@ jobs:
           s = s[:end + 1] + button + s[end + 1:]
           analysis_button = '''
                     OutlinedButton(enabled = preparedApkPaths.isNotEmpty(), onClick = {
-                        analysisReport = runCatching { ApkManifestAnalyzer(this@MainActivity).analyze(preparedApkPaths) + System.lineSeparator() + System.lineSeparator() + StaticApkInspector().analyze(preparedApkPaths) }
+                        analysisReport = runCatching { ApkManifestAnalyzer(this@MainActivity).analyze(preparedApkPaths) + System.lineSeparator() + System.lineSeparator() + StaticApkInspector().analyze(preparedApkPaths) + System.lineSeparator() + System.lineSeparator() + DeepApkInspector().analyze(preparedApkPaths) }
                             .getOrElse { "Analisi non riuscita: ${it.message}" }
                     }) { Text("Avvia analisi APK") }
           '''
@@ -104,7 +105,7 @@ jobs:
                         '        <activity android:name=".InstalledAppsActivity" android:exported="false" />\n        <activity\n            android:name=".MainActivity"', 1)
           manifest.write_text(m)
           gradle = root / "app/build.gradle.kts"
-          g = gradle.read_text().replace("versionCode = 4", "versionCode = 8").replace('versionName = "0.4.0"', 'versionName = "0.8.0"')
+          g = gradle.read_text().replace("versionCode = 4", "versionCode = 9").replace('versionName = "0.4.0"', 'versionName = "0.9.0"')
           gradle.write_text(g)
           PY
           test -f "$project_dir/settings.gradle.kts"
