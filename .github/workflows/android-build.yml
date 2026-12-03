@@ -49,7 +49,7 @@ jobs:
           s = s.replace(anchor, '    private var preparedApkPaths by mutableStateOf<List<String>>(emptyList())\n    private var analysisReport by mutableStateOf<String?>(null)\n    private var isAnalyzing by mutableStateOf(false)\n    private val analysisExecutor = Executors.newSingleThreadExecutor()\n' + anchor, 1)
           imports_anchor = "import androidx.compose.foundation.layout.*"
           if imports_anchor not in s: raise SystemExit("MainActivity imports anchor missing")
-          s = s.replace(imports_anchor, imports_anchor + "\\nimport android.os.Handler\\nimport android.os.Looper\\nimport java.util.concurrent.Executors", 1)
+          s = s.replace(imports_anchor, imports_anchor + "\nimport android.os.Handler\nimport android.os.Looper\nimport java.util.concurrent.Executors", 1)
           launcher = launcher.replace('status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."', 'preparedApkPaths = files\n                      status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."')
           s = s.replace(anchor, launcher + anchor, 1)
           needle = 'Text("Seleziona archivio XAPK / APKS / APKM / ZIP")'
