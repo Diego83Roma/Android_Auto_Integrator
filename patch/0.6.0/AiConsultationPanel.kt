@@ -1,11 +1,8 @@
 package com.androidautointegrator
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
-import android.os.Handler
-import android.os.Looper
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,272 +22,172 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.KeyStore
-import java.util.concurrent.Executors
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
-/** AES-GCM encrypted local storage. Keys remain user-supplied and are never committed. */
-private class AiApiKeyStore(context: Context) {
-    private val prefs = context.getSharedPreferences("ai_provider_keys_v1", Context.MODE_PRIVATE)
+private const val MAX_SHARED_REPORT_CHARS = 60000
 
-    fun save(provider: String, value: String) {
-        val safeProvider = providerName(provider)
-        if (value.isBlank()) {
-            prefs.edit().remove("$safeProvider.iv").remove("$safeProvider.data").apply()
-            return
+private fun shareConsultation(context: Context, title: String, prompt: String) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        putExtra(Intent.EXTRA_TEXT, prompt)
+    }
+    val chooser = Intent.createChooser(sendIntent, "Scegli ChatGPT o Gemini")
+    runCatching { context.startActivity(chooser) }
+        .onFailure {
+            Toast.makeText(context, "Impossibile aprire il menu di condivisione: ${it.message}", Toast.LENGTH_LONG).show()
         }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(safeProvider))
-        val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
-        prefs.edit()
-            .putString("$safeProvider.iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString("$safeProvider.data", Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .apply()
-    }
-
-    fun load(provider: String): String {
-        val safeProvider = providerName(provider)
-        return runCatching {
-            val iv = Base64.decode(prefs.getString("$safeProvider.iv", null), Base64.NO_WRAP)
-            val data = Base64.decode(prefs.getString("$safeProvider.data", null), Base64.NO_WRAP)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(safeProvider), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(data), Charsets.UTF_8)
-        }.getOrDefault("")
-    }
-
-    private fun providerName(value: String): String = when (value.lowercase()) {
-        "openai" -> "openai"
-        "gemini" -> "gemini"
-        else -> throw IllegalArgumentException("Provider non supportato")
-    }
-
-    private fun getOrCreateKey(provider: String): SecretKey {
-        val alias = "android_auto_integrator_$provider"
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(256)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
-        return generator.generateKey()
-    }
 }
 
-private object AiConsultationClient {
-    private const val SYSTEM_PROMPT = """
-Sei un consulente tecnico esperto di Android e Android Auto. Analizza il rapporto statico fornito per QUALSIASI APK, senza presumere che sia Fermata.
-Distingui sempre: fatti osservati nel report, indizi, ipotesi e verifiche ancora necessarie.
-Separa Media/MediaBrowser, AndroidX Car App, Navigation e Projection: non confondere MediaProjection con Android Auto Projection.
-Indica quali componenti o dichiarazioni sembrano presenti, quali potrebbero mancare e quali prove servono. Non dichiarare compatibilità o approvazione Google sulla sola base di indicatori statici.
-Proponi prima verifiche read-only, poi eventuali modifiche minime e verificabili. Non suggerire di eseguire codice sconosciuto o di alterare l'APK originale.
-Rispondi in italiano con sezioni: Sintesi, Evidenze, Possibili lacune, Verifiche successive, Rischi e limiti.
-"""
-
-    fun askOpenAi(apiKey: String, model: String, report: String): String {
-        val body = JSONObject()
-            .put("model", model.trim())
-            .put("instructions", SYSTEM_PROMPT)
-            .put("input", "Analizza questo rapporto di Android Auto Integrator:\n\n${report.take(100000)}")
-            .put("store", false)
-        val response = post(
-            "https://api.openai.com/v1/responses",
-            mapOf("Authorization" to "Bearer $apiKey"),
-            body
-        )
-        response.optString("output_text").takeIf { it.isNotBlank() }?.let { return it }
-        val output = response.optJSONArray("output") ?: JSONArray()
-        val texts = mutableListOf<String>()
-        for (i in 0 until output.length()) {
-            val content = output.optJSONObject(i)?.optJSONArray("content") ?: continue
-            for (j in 0 until content.length()) {
-                content.optJSONObject(j)?.optString("text")?.takeIf { it.isNotBlank() }?.let { texts += it }
-            }
-        }
-        return texts.joinToString("\n\n").ifBlank { "GPT ha restituito una risposta senza testo leggibile." }
-    }
-
-    fun askGemini(apiKey: String, model: String, report: String): String {
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT))))
-            .put("contents", JSONArray().put(
-                JSONObject().put("role", "user").put(
-                    "parts", JSONArray().put(JSONObject().put("text",
-                        "Analizza questo rapporto di Android Auto Integrator:\n\n${report.take(100000)}"))
-                )
-            ))
-        val response = post(
-            "https://generativelanguage.googleapis.com/v1beta/models/${model.trim()}:generateContent",
-            mapOf("x-goog-api-key" to apiKey),
-            body
-        )
-        val candidates = response.optJSONArray("candidates") ?: JSONArray()
-        val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-        val texts = mutableListOf<String>()
-        for (i in 0 until parts.length()) {
-            parts.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }?.let { texts += it }
-        }
-        return texts.joinToString("\n\n").ifBlank { "Gemini ha restituito una risposta senza testo leggibile." }
-    }
-
-    private fun post(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 90000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            headers.forEach { (name, value) -> setRequestProperty(name, value) }
-        }
-        try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val detail = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }.getOrNull()
-                throw IOException("HTTP $code: ${detail?.takeIf { it.isNotBlank() } ?: raw.take(500)}")
-            }
-            return JSONObject(raw)
-        } finally {
-            connection.disconnect()
-        }
-    }
+private fun copyConsultation(context: Context, label: String, value: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+    Toast.makeText(context, "Testo copiato negli appunti", Toast.LENGTH_SHORT).show()
 }
 
 @Composable
 fun AiConsultationPanel(report: String) {
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val keyStore = remember { AiApiKeyStore(context) }
-    val executor = remember { Executors.newFixedThreadPool(2) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val context = LocalContext.current
+    var gptAnswer by remember { mutableStateOf("") }
+    var geminiAnswer by remember { mutableStateOf("") }
 
-    var openAiKey by remember { mutableStateOf(keyStore.load("openai")) }
-    var geminiKey by remember { mutableStateOf(keyStore.load("gemini")) }
-    var openAiModel by remember { mutableStateOf("gpt-6.2-sol") }
-    var geminiModel by remember { mutableStateOf("gemini-3.8-flash") }
-    var saveStatus by remember { mutableStateOf("Le chiavi vengono salvate cifrate sul dispositivo.") }
-    var openAiResult by remember { mutableStateOf("") }
-    var geminiResult by remember { mutableStateOf("") }
-    var openAiBusy by remember { mutableStateOf(false) }
-    var geminiBusy by remember { mutableStateOf(false) }
+    val usableReport = report.take(MAX_SHARED_REPORT_CHARS)
+    val truncated = report.length > MAX_SHARED_REPORT_CHARS
 
-    fun validModel(model: String) = model.matches(Regex("[A-Za-z0-9._:-]{3,100}"))
+    val basePrompt = """
+Sei un consulente tecnico esperto di Android e Android Auto.
+Esamina il rapporto di Android Auto Integrator relativo a QUALSIASI APK: non presumere che sia Fermata.
+Distingui fatti osservati, indizi, ipotesi e verifiche mancanti.
+Separa Media/MediaBrowser, AndroidX Car App, Navigation e Projection. Non confondere MediaProjection con Android Auto Projection.
+Indica componenti presenti, possibili lacune e verifiche necessarie. Non dichiarare compatibilità o approvazione Google sulla sola base dell'analisi statica.
+Proponi prima verifiche read-only; non modificare né eseguire l'APK originale.
+Rispondi in italiano con: Sintesi, Evidenze, Possibili lacune, Verifiche successive, Modifiche proposte, Rischi e limiti.
+Quando proponi modifiche, indica file/componenti da verificare e una procedura prudente e reversibile.
 
-    fun askOpenAi() {
-        if (openAiKey.isBlank() || !validModel(openAiModel) || report.isBlank() || openAiBusy) return
-        openAiBusy = true
-        openAiResult = "GPT sta analizzando il rapporto…"
-        val key = openAiKey.trim()
-        val model = openAiModel.trim()
-        executor.execute {
-            val result = runCatching { AiConsultationClient.askOpenAi(key, model, report) }
-                .getOrElse { "Errore GPT: ${it.message ?: it.javaClass.simpleName}" }
-            mainHandler.post { openAiResult = result; openAiBusy = false }
-        }
-    }
+RAPPORTO ANALISI:
+$usableReport
+""".trimIndent()
 
-    fun askGemini() {
-        if (geminiKey.isBlank() || !validModel(geminiModel) || report.isBlank() || geminiBusy) return
-        geminiBusy = true
-        geminiResult = "Gemini sta analizzando il rapporto…"
-        val key = geminiKey.trim()
-        val model = geminiModel.trim()
-        executor.execute {
-            val result = runCatching { AiConsultationClient.askGemini(key, model, report) }
-                .getOrElse { "Errore Gemini: ${it.message ?: it.javaClass.simpleName}" }
-            mainHandler.post { geminiResult = result; geminiBusy = false }
-        }
-    }
+    val gptReviewPrompt = """
+$basePrompt
+
+REVISIONE INCROCIATA:
+Questa è la valutazione prodotta da Gemini. Verifica criticamente ogni affermazione confrontandola con il rapporto originale.
+Segnala cosa condividi, cosa è impreciso e cosa manca. Non accettare automaticamente le conclusioni dell'altro modello.
+
+RISPOSTA GEMINI:
+$geminiAnswer
+""".trimIndent()
+
+    val geminiReviewPrompt = """
+$basePrompt
+
+REVISIONE INCROCIATA:
+Questa è la valutazione prodotta da GPT. Verifica criticamente ogni affermazione confrontandola con il rapporto originale.
+Segnala cosa condividi, cosa è impreciso e cosa manca. Non accettare automaticamente le conclusioni dell'altro modello.
+
+RISPOSTA GPT:
+$gptAnswer
+""".trimIndent()
+
+    val finalSynthesisPrompt = """
+Confronta le due valutazioni tecniche riportate qui sotto sullo stesso APK.
+Usa anche il rapporto originale quando disponibile. Separa accordi, disaccordi e punti non dimostrati.
+Produci una conclusione condivisa, una lista ordinata delle lacune da verificare e un piano di intervento graduale.
+Non proporre modifiche automatiche: ogni modifica dovrà essere approvata dalla persona e poi verificata con una nuova compilazione.
+
+RAPPORTO ORIGINALE:
+$usableReport
+
+VALUTAZIONE GPT:
+$gptAnswer
+
+VALUTAZIONE GEMINI:
+$geminiAnswer
+""".trimIndent()
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("CONSULENZA AI — GPT E GEMINI")
-            Text("Le API sono indipendenti dagli abbonamenti ChatGPT e Gemini; l'uso API può avere costi separati.")
-            OutlinedTextField(
-                value = openAiKey, onValueChange = { openAiKey = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Chiave API OpenAI") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-            )
-            OutlinedTextField(
-                value = openAiModel, onValueChange = { openAiModel = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Modello GPT") }, singleLine = true
-            )
-            OutlinedTextField(
-                value = geminiKey, onValueChange = { geminiKey = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Chiave API Google Gemini") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-            )
-            OutlinedTextField(
-                value = geminiModel, onValueChange = { geminiModel = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Modello Gemini") }, singleLine = true
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    saveStatus = runCatching {
-                        keyStore.save("openai", openAiKey)
-                        keyStore.save("gemini", geminiKey)
-                        "Chiavi salvate in forma cifrata. Un campo vuoto rimuove la relativa chiave."
-                    }.getOrElse { "Salvataggio non riuscito: ${it.message ?: it.javaClass.simpleName}" }
-                }) { Text("Salva chiavi") }
-                Button(onClick = {
-                    runCatching {
-                        keyStore.save("openai", "")
-                        keyStore.save("gemini", "")
-                        openAiKey = ""; geminiKey = ""
-                        saveStatus = "Chiavi eliminate dal dispositivo."
-                    }.onFailure { saveStatus = "Eliminazione non riuscita: ${it.message}" }
-                }) { Text("Elimina") }
+            Text("CONSULENZA GRATUITA — GPT + GEMINI")
+            Text("Nessuna chiave API e nessun costo API. Il rapporto viene condiviso con le app installate tramite il menu Android; scegli ChatGPT o Gemini.")
+            if (report.isBlank()) {
+                Text("Prima seleziona un APK e completa l'analisi: qui comparirà il rapporto da sottoporre ai due consulenti.")
+            } else {
+                Text(if (truncated) {
+                    "Rapporto pronto. Per la condivisione vengono inclusi i primi $MAX_SHARED_REPORT_CHARS caratteri, per evitare testi eccessivamente grandi."
+                } else {
+                    "Rapporto pronto: ${report.length} caratteri. L'APK originale non viene condiviso."
+                })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { shareConsultation(context, "Analisi APK per GPT", basePrompt) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Invia a GPT") }
+                    Button(
+                        onClick = { shareConsultation(context, "Analisi APK per Gemini", basePrompt) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Invia a Gemini") }
+                }
+                OutlinedButton(
+                    onClick = { copyConsultation(context, "Rapporto Android Auto Integrator", basePrompt) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Copia rapporto / prompt") }
             }
-            Text(saveStatus)
-            Text("Il rapporto testuale viene inviato solo al provider scelto quando premi un pulsante. L'APK originale non viene caricato.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = openAiKey.isNotBlank() && validModel(openAiModel) && report.isNotBlank() && !openAiBusy,
-                    onClick = { askOpenAi() }
-                ) { Text(if (openAiBusy) "GPT…" else "Consulta GPT") }
-                Button(
-                    enabled = geminiKey.isNotBlank() && validModel(geminiModel) && report.isNotBlank() && !geminiBusy,
-                    onClick = { askGemini() }
-                ) { Text(if (geminiBusy) "Gemini…" else "Consulta Gemini") }
-            }
-            Button(
-                enabled = openAiKey.isNotBlank() && geminiKey.isNotBlank() &&
-                    validModel(openAiModel) && validModel(geminiModel) &&
-                    report.isNotBlank() && !openAiBusy && !geminiBusy,
-                onClick = { askOpenAi(); askGemini() },
+
+            Text("RACCOLTA DELLE RISPOSTE")
+            Text("Dopo aver consultato ciascuna app, torna qui e incolla la risposta corrispondente. Le risposte restano in questa schermata.")
+            OutlinedTextField(
+                value = gptAnswer,
+                onValueChange = { gptAnswer = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Risposta di ChatGPT") },
+                minLines = 4,
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+            )
+            OutlinedTextField(
+                value = geminiAnswer,
+                onValueChange = { geminiAnswer = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Risposta di Gemini") },
+                minLines = 4,
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+            )
+
+            Text("REVISIONE INCROCIATA")
+            OutlinedButton(
+                enabled = report.isNotBlank() && geminiAnswer.isNotBlank(),
+                onClick = { shareConsultation(context, "GPT: verifica la risposta di Gemini", gptReviewPrompt) },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Confronta GPT + Gemini") }
-            if (openAiBusy || geminiBusy) CircularProgressIndicator()
-            if (openAiResult.isNotBlank()) {
-                Text("RISPOSTA GPT")
-                Text(openAiResult)
-            }
-            if (geminiResult.isNotBlank()) {
-                Text("RISPOSTA GEMINI")
-                Text(geminiResult)
-            }
+            ) { Text("Fai verificare Gemini a GPT") }
+            OutlinedButton(
+                enabled = report.isNotBlank() && gptAnswer.isNotBlank(),
+                onClick = { shareConsultation(context, "Gemini: verifica la risposta di GPT", geminiReviewPrompt) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Fai verificare GPT a Gemini") }
+            OutlinedButton(
+                enabled = gptAnswer.isNotBlank() && geminiAnswer.isNotBlank(),
+                onClick = { shareConsultation(context, "Confronto finale GPT + Gemini", finalSynthesisPrompt) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Prepara confronto finale") }
+            OutlinedButton(
+                enabled = gptAnswer.isNotBlank() || geminiAnswer.isNotBlank(),
+                onClick = {
+                    copyConsultation(
+                        context,
+                        "Risposte GPT e Gemini",
+                        "RISPOSTA GPT:\n$gptAnswer\n\nRISPOSTA GEMINI:\n$geminiAnswer"
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Copia entrambe le risposte") }
+            Text("Le app gratuite non restituiscono automaticamente le risposte a Integrator: per sicurezza Android, dovrai copiarle e incollarle. Le proposte di modifica e la ricompilazione resteranno sotto il tuo controllo.")
             Spacer(modifier = Modifier.height(2.dp))
         }
     }
