@@ -40,7 +40,6 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             fun addComponents(kind: String, items: Array<out android.content.pm.ComponentInfo>?) {
                 items?.forEach { c ->
                     componentLines += "$kind: ${c.name} | exported=${c.exported} | enabled=${c.enabled}" +
-                        (c.permission?.let { " | permission=$it" } ?: "")
                 }
             }
             addComponents("ACTIVITY", info.activities)
