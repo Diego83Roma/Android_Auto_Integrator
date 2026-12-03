@@ -56,7 +56,7 @@ jobs:
           # Make the entire main screen vertically scrollable (not only the app picker).
           if "import androidx.compose.foundation.verticalScroll" not in s:
               s = s.replace("import androidx.compose.foundation.layout.*",
-                            "import androidx.compose.foundation.layout.*\\nimport androidx.compose.foundation.rememberScrollState\\nimport androidx.compose.foundation.verticalScroll", 1)
+                            "import androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.verticalScroll", 1)
           old_column = "Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
           new_column = "Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
           if old_column not in s:
