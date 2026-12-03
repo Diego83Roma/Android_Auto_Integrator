@@ -53,6 +53,15 @@ jobs:
                     }) { Text("App installate sul telefono") }
           '''
           s = s[:end + 1] + button + s[end + 1:]
+          # Make the entire main screen vertically scrollable (not only the app picker).
+          if "import androidx.compose.foundation.verticalScroll" not in s:
+              s = s.replace("import androidx.compose.foundation.layout.*",
+                            "import androidx.compose.foundation.layout.*\\nimport androidx.compose.foundation.rememberScrollState\\nimport androidx.compose.foundation.verticalScroll", 1)
+          old_column = "Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
+          new_column = "Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
+          if old_column not in s:
+              raise SystemExit("Main screen Column anchor missing; refusing unsafe patch")
+          s = s.replace(old_column, new_column, 1)
           main.write_text(s)
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
