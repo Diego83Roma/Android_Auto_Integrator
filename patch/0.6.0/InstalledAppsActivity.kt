@@ -4,17 +4,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,42 +48,46 @@ class InstalledAppsActivity : ComponentActivity() {
                 val filtered = apps.filter {
                     it.label.contains(query, true) || it.packageName.contains(query, true)
                 }
-                Column(
-                    Modifier.fillMaxSize().padding(16.dp),
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("App installate", style = MaterialTheme.typography.headlineSmall)
-                    Text("Trovate ${apps.size} app avviabili. Cerca e seleziona quella da analizzare.")
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = { Text("Nome app o pacchetto") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                        items(filtered, key = { it.packageName }) { app ->
-                            TextButton(
-                                onClick = { selected = app; status = "Selezionata ${app.label}" },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(app.packageName, style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                    item {
+                        Text("App installate", style = MaterialTheme.typography.headlineSmall)
+                        Text("Trovate ${apps.size} app avviabili. Cerca e seleziona quella da analizzare.")
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = { Text("Nome app o pacchetto") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    items(filtered, key = { it.packageName }) { app ->
+                        TextButton(
+                            onClick = { selected = app; status = "Selezionata ${app.label}" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(app.packageName, style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                    selected?.let { app ->
-                        Text("Selezionata: ${app.label}")
-                        Button(
-                            onClick = { returnApks(app) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Estrai APK per analisi") }
+                    item {
+                        selected?.let { app ->
+                            Text("Selezionata: ${app.label}")
+                            Text("APK principale + ${app.splitApks.size} split disponibili")
+                            Button(
+                                onClick = { returnApks(app) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Estrai APK per analisi") }
+                        }
+                        Text(status, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { finish() }) { Text("Annulla") }
                     }
-                    Text(status, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { finish() }) { Text("Annulla") }
                 }
             }
         }
@@ -112,6 +115,7 @@ class InstalledAppsActivity : ComponentActivity() {
 
     private fun returnApks(app: InstalledEntry) {
         try {
+            status = "Estrazione in corso..."
             val sources = listOf(app.baseApk) + app.splitApks
             require(sources.isNotEmpty()) { "Nessun APK trovato per il pacchetto." }
             val dir = File(cacheDir, "installed_apps/${app.packageName}")
@@ -128,9 +132,11 @@ class InstalledAppsActivity : ComponentActivity() {
                 putExtra("app_label", app.label)
                 putStringArrayListExtra("apk_paths", ArrayList(copied))
             })
+            Toast.makeText(this, "Estrazione completata: ${copied.size} APK copiati", Toast.LENGTH_LONG).show()
             finish()
         } catch (e: Exception) {
             status = "Estrazione non riuscita: ${e.message}"
+            Toast.makeText(this, status, Toast.LENGTH_LONG).show()
         }
     }
 }
