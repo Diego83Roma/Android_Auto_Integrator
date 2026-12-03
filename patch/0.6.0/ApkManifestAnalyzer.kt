@@ -22,6 +22,8 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
         val nativeLibraries = linkedSetOf<String>()
         val archiveNotes = mutableListOf<String>()
         val manifestDetails = linkedSetOf<String>()
+        val fileDetails = linkedSetOf<String>()
+        val appDetails = linkedSetOf<String>()
         val signals = linkedSetOf<String>()
 
         paths.forEachIndexed { index, path ->
@@ -45,6 +47,11 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             }
 
             packages += info.packageName ?: "pacchetto sconosciuto"
+            fileDetails += "${file.name} | dimensione=${file.length()} byte"
+            appDetails += "${info.packageName} | versione=${info.versionName ?: "non dichiarata"} | versionCode=${info.versionCode}"
+            info.applicationInfo?.let { appInfo ->
+                appDetails += "SDK min=${appInfo.minSdkVersion} | target=${appInfo.targetSdkVersion}"
+            }
             info.requestedPermissions?.forEach { permissions += it }
             info.applicationInfo?.metaData?.keySet()?.forEach { metadata += it }
 
@@ -146,8 +153,23 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
 
         return buildString {
             appendLine("ANDROID AUTO INTEGRATOR — RAPPORTO ANALISI APK")
-            appendLine("File analizzati: ${paths.size}")
-            appendLine("Dispositivo: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("FILE ANALIZZATI")
+            appendLine("Numero file: ${paths.size}")
+            if (fileDetails.isEmpty()) appendLine("Nessun dettaglio file disponibile.")
+            else fileDetails.forEach { appendLine("• $it") }
+            appendLine()
+            appendLine("DIAGNOSTICA DISPOSITIVO")
+            appendLine("Produttore: ${Build.MANUFACTURER}")
+            appendLine("Modello: ${Build.MODEL}")
+            appendLine("Device: ${Build.DEVICE}")
+            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            if (Build.VERSION.SDK_INT >= 23) appendLine("Patch sicurezza: ${Build.VERSION.SECURITY_PATCH}")
+            appendLine("Build: ${Build.DISPLAY}")
+            appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
+            appendLine()
+            appendLine("DETTAGLI APPLICAZIONE")
+            if (appDetails.isEmpty()) appendLine("Nessun dettaglio applicazione disponibile.")
+            else appDetails.forEach { appendLine("• $it") }
             appendLine()
             appendLine("PACCHETTI")
             if (packages.isEmpty()) appendLine("Nessun pacchetto riconosciuto.")
@@ -204,6 +226,10 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
             appendLine("Gli indizi sono euristici: non certificano compatibilità o approvazione Android Auto.")
             appendLine("Media, Android Auto Car App, Projection e MediaProjection sono capacità distinte.")
             appendLine("Nessun APK originale è stato modificato.")
+            appendLine("PRIVACY DEL REPORT")
+            appendLine("Il report contiene metadati tecnici, nomi di file, permessi e dichiarazioni del Manifest.")
+            appendLine("Non estrae né copia numeri di carte, CVV, password, token o contenuti privati dell’app.")
+            appendLine("La presenza di SDK o componenti di pagamento non dimostra che siano stati letti dati finanziari.")
         }
     }
 }
