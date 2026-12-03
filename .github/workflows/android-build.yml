@@ -24,7 +24,13 @@ jobs:
             echo "Upload the 0.5.0 source ZIP to the repository root, then rerun this workflow."
             exit 1
           fi
+          patch="$(find . -maxdepth 2 -type f -name 'AndroidAutoIntegrator-0.6.0-patch*.zip' -print -quit)"
+          if [ -z "$patch" ]; then
+            echo "Version 0.6.0 patch archive is missing."
+            exit 1
+          fi
           unzip -q "$archive" -d extracted
+          unzip -oq "$patch" -d extracted
           project_dir="extracted/AndroidAutoIntegrator-0.5.0"
           test -f "$project_dir/settings.gradle.kts"
           test -f "$project_dir/app/build.gradle.kts"
