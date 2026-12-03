@@ -44,16 +44,15 @@ jobs:
           '''
           if anchor not in s: raise SystemExit("MainActivity status anchor missing")
           s = s.replace(anchor, launcher + anchor, 1)
-          button_anchor = '''                    OutlinedButton(onClick = { archivePicker.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                          Text("Seleziona archivio XAPK / APKS / APKM / ZIP")
-                      }
+          needle = 'Text("Seleziona archivio XAPK / APKS / APKM / ZIP")'
+          idx = s.index(needle)
+          end = s.index("}", idx)
+          button = '''
+                    OutlinedButton(onClick = {
+                        installedAppsLauncher.launch(Intent(this@MainActivity, InstalledAppsActivity::class.java))
+                    }) { Text("App installate sul telefono") }
           '''
-          button = button_anchor + '''                    OutlinedButton(onClick = {
-                          installedAppsLauncher.launch(Intent(this@MainActivity, InstalledAppsActivity::class.java))
-                      }) { Text("App installate sul telefono") }
-          '''
-          if button_anchor not in s: raise SystemExit("MainActivity archive button anchor missing")
-          s = s.replace(button_anchor, button, 1)
+          s = s[:end + 1] + button + s[end + 1:]
           main.write_text(s)
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
