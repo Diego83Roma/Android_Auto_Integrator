@@ -18,7 +18,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          archive="$(find . -maxdepth 2 -type f -name 'AndroidAutoIntegrator-0.5.0-source.zip' -print -quit)"
+          archive="$(find . -maxdepth 2 -type f -name 'AndroidAutoIntegrator-0.5.0-source*.zip' -print -quit)"
           if [ -z "$archive" ]; then
             echo "Source archive AndroidAutoIntegrator-0.5.0-source.zip is missing."
             echo "Upload the 0.5.0 source ZIP to the repository root, then rerun this workflow."
