@@ -31,6 +31,7 @@ jobs:
           cp patch/0.6.0/StaticApkInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/StaticApkInspector.kt"
           cp patch/0.6.0/DeepApkInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/DeepApkInspector.kt"
           cp patch/0.6.0/UniversalAutoCapabilityInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/UniversalAutoCapabilityInspector.kt"
+          cp patch/0.6.0/FermataProjectionCompatibilityInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/FermataProjectionCompatibilityInspector.kt"
           cp patch/0.6.0/AiConsultationPanel.kt "$project_dir/app/src/main/java/com/androidautointegrator/AiConsultationPanel.kt"
           cp patch/0.6.0/OnDeviceAiPanel.kt "$project_dir/app/src/main/java/com/androidautointegrator/OnDeviceAiPanel.kt"
           python3 - <<'PY'
@@ -78,7 +79,7 @@ jobs:
                                         System.lineSeparator() + System.lineSeparator() +
                                         DeepApkInspector().analyze(paths) +
                                         System.lineSeparator() + System.lineSeparator() +
-                                        UniversalAutoCapabilityInspector().analyze(paths)
+                                        FermataProjectionCompatibilityInspector().analyze(paths)
                                 }.getOrElse { "Analisi non riuscita: ${it.message ?: it.javaClass.simpleName}" }
                                 Handler(Looper.getMainLooper()).post {
                                     analysisReport = report
