@@ -32,6 +32,7 @@ jobs:
           cp patch/0.6.0/DeepApkInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/DeepApkInspector.kt"
           cp patch/0.6.0/FermataComponentInspector.kt "$project_dir/app/src/main/java/com/androidautointegrator/FermataComponentInspector.kt"
           cp patch/0.6.0/AiConsultationPanel.kt "$project_dir/app/src/main/java/com/androidautointegrator/AiConsultationPanel.kt"
+          cp patch/0.6.0/OnDeviceAiPanel.kt "$project_dir/app/src/main/java/com/androidautointegrator/OnDeviceAiPanel.kt"
           python3 - <<'PY'
           from pathlib import Path
           root = Path("extracted/AndroidAutoIntegrator-0.5.0")
@@ -110,7 +111,7 @@ jobs:
           '''
           status_line = '                    Text(status, style = MaterialTheme.typography.bodyMedium)'
           if status_line not in s: raise SystemExit("Status display anchor missing")
-          s = s.replace(status_line, dialog + status_line + '\n                    AiConsultationPanel(report = analysisReport.orEmpty())', 1)
+          s = s.replace(status_line, dialog + status_line + '\n                    OnDeviceAiPanel(report = analysisReport.orEmpty())', 1)
           # Make the entire main screen vertically scrollable (not only the app picker).
           if "import androidx.compose.foundation.verticalScroll" not in s:
               s = s.replace("import androidx.compose.foundation.layout.*",
@@ -131,7 +132,14 @@ jobs:
                         '        <activity android:name=".InstalledAppsActivity" android:exported="false" />\n        <activity\n            android:name=".MainActivity"', 1)
           manifest.write_text(m)
           gradle = root / "app/build.gradle.kts"
-          g = gradle.read_text().replace("versionCode = 4", "versionCode = 13").replace('versionName = "0.4.0"', 'versionName = "0.9.4"')
+          g = gradle.read_text()
+          if "com.google.ai.edge.litertlm:litertlm-android" not in g:
+              marker = "dependencies {"
+              if marker not in g:
+                  raise SystemExit("Gradle dependencies block missing")
+              g = g.replace(marker, marker + '\\n    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")', 1)
+          g = g.replace("versionCode = 4", "versionCode = 14").replace('versionName = "0.4.0"', 'versionName = "0.9.5"')
+          g = g.replace("versionCode = 13", "versionCode = 14").replace('versionName = "0.9.4"', 'versionName = "0.9.5"')
           gradle.write_text(g)
           PY
           test -f "$project_dir/settings.gradle.kts"
