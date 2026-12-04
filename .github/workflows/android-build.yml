@@ -141,17 +141,27 @@ jobs:
           g = g.replace("versionCode = 4", "versionCode = 14").replace('versionName = "0.4.0"', 'versionName = "0.9.5"')
           g = g.replace("versionCode = 13", "versionCode = 14").replace('versionName = "0.9.4"', 'versionName = "0.9.5"')
           gradle.write_text(g)
-          # LiteRT-LM 0.18.0 publishes Kotlin 2.4 metadata; align project plugins
-          # to Kotlin 2.3.21 (supported by Gradle 8.11.1 and AGP 8.2.2+).
-          import re
+          # LiteRT-LM 0.18.0 uses Kotlin 2.4 metadata. Align both Kotlin plugins exactly.
           root_gradle = root / "build.gradle.kts"
           root_text = root_gradle.read_text()
           for plugin_id in ("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.plugin.compose"):
-              pattern = rf'(id\\("{re.escape(plugin_id)}"\\)\\s+version\\s+")2\\.1\\.20(")'
-              root_text, count = re.subn(pattern, r'\\g<1>2.3.21\\2', root_text, count=1)
-              if count != 1:
-                  raise SystemExit(f"Could not safely align {plugin_id} from Kotlin 2.1.20 to 2.3.21")
+              old = f'id("{plugin_id}") version "2.1.20"'
+              new = f'id("{plugin_id}") version "2.4.0"'
+              if old not in root_text:
+                  raise SystemExit(f"Expected Kotlin plugin declaration not found: {old}")
+              root_text = root_text.replace(old, new, 1)
           root_gradle.write_text(root_text)
+          # Kotlin 2.4 requires AGP 8.5.2 or newer. Upgrade an older direct AGP declaration.
+          import re
+          agp_pattern = re.compile(r'(id\("com\.android\.application"\)\s+version\s+")([^"]+)(")')
+          match = agp_pattern.search(root_text)
+          if match:
+              current_agp = tuple(int(part) for part in match.group(2).split(".")[:3])
+              if current_agp < (8, 5, 2):
+                  root_text = agp_pattern.sub(r'\g<1>8.5.2\3', root_text, count=1)
+                  root_gradle.write_text(root_text)
+          else:
+              print("AGP_DECLARATION_NOT_IN_ROOT_BUILD_GRADLE: inspect version catalog/settings before compiling")
           # Report Kotlin plugin declarations after the alignment.
           candidates = list(root.rglob("*.gradle.kts")) + list(root.rglob("*.toml"))
           for path in candidates:
