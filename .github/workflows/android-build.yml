@@ -139,8 +139,10 @@ jobs:
               if marker not in g:
                   raise SystemExit("Gradle dependencies block missing")
               g = g.replace(marker, marker + '\n    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")', 1)
-          g = g.replace("versionCode = 4", "versionCode = 14").replace('versionName = "0.4.0"', 'versionName = "0.9.5"')
-          g = g.replace("versionCode = 13", "versionCode = 14").replace('versionName = "0.9.4"', 'versionName = "0.9.5"')
+          # Increment the installable APK version for this inference fix.
+          import re
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 15', g)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.9.6"', g)
           gradle.write_text(g)
           # Kotlin 2.4 removed the legacy kotlinOptions.jvmTarget setter.
           module_gradle = root / "app/build.gradle.kts"
