@@ -120,7 +120,7 @@ class UniversalAutoCapabilityInspector {
                         inspectedEntries++
                         val name = entry.name
                         val lowerName = name.lowercase(Locale.ROOT)
-                        if (lowerName.matches(Regex(".*classes(\\\\d*)\\\\.dex"))) dexCount++
+                        if (lowerName.matches(Regex(".*classes(\\d*)\\.dex"))) dexCount++
                         if (lowerName.endsWith(".xml")) xmlCount++
                         if (lowerName.startsWith("lib/") && lowerName.endsWith(".so")) nativeCount++
 
