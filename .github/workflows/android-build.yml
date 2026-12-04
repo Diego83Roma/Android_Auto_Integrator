@@ -145,8 +145,8 @@ jobs:
               g = g.replace(marker, marker + '\n    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")', 1)
           # Increment the installable APK version for this inference fix.
           import re
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 16', g)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.9.7"', g)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 17', g)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.9.8"', g)
           gradle.write_text(g)
           # Kotlin 2.4 removed the legacy kotlinOptions.jvmTarget setter.
           module_gradle = root / "app/build.gradle.kts"
