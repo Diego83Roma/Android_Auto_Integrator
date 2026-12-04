@@ -141,6 +141,17 @@ jobs:
           g = g.replace("versionCode = 4", "versionCode = 14").replace('versionName = "0.4.0"', 'versionName = "0.9.5"')
           g = g.replace("versionCode = 13", "versionCode = 14").replace('versionName = "0.9.4"', 'versionName = "0.9.5"')
           gradle.write_text(g)
+          # Kotlin 2.4 removed the legacy kotlinOptions.jvmTarget setter.
+          module_gradle = root / "app/build.gradle.kts"
+          module_text = module_gradle.read_text()
+          legacy_target = 'kotlinOptions { jvmTarget = "17" }'
+          modern_target = 'kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }'
+          if legacy_target in module_text:
+              module_text = module_text.replace(legacy_target, modern_target, 1)
+              module_gradle.write_text(module_text)
+              print("MIGRATED_KOTLIN_JVM_TARGET_TO_COMPILER_OPTIONS")
+          elif "compilerOptions" not in module_text:
+              raise SystemExit("Could not safely locate legacy Kotlin JVM target declaration")
           # LiteRT-LM 0.18.0 uses Kotlin 2.4 metadata. Align both Kotlin plugins exactly.
           root_gradle = root / "build.gradle.kts"
           root_text = root_gradle.read_text()
