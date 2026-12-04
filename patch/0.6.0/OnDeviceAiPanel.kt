@@ -173,7 +173,7 @@ Indica quali file sorgente e quali componenti dovrebbero essere esaminati prima 
 Non inventare sorgenti disponibili: se manca il codice sorgente, spiega quali limiti impediscono una modifica sicura.
 Non modificare né eseguire l'APK originale. Le modifiche dovranno essere applicate solo a una copia/progetto ricostruibile e approvate dalla persona.
 RAPPORTO:
-${report.take(MAX_LOCAL_PROMPT_CHARS)}
+${boundedReport}
 """.trimIndent()
         executor.execute {
             try {
