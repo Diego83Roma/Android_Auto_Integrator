@@ -141,6 +141,19 @@ jobs:
           g = g.replace("versionCode = 4", "versionCode = 14").replace('versionName = "0.4.0"', 'versionName = "0.9.5"')
           g = g.replace("versionCode = 13", "versionCode = 14").replace('versionName = "0.9.4"', 'versionName = "0.9.5"')
           gradle.write_text(g)
+          # LiteRT-LM 0.18.0 requires Kotlin metadata 2.4.0.
+          candidates = list(root.rglob("*.gradle.kts")) + list(root.rglob("*.toml"))
+          changed = []
+          for path in candidates:
+              content = path.read_text()
+              if "2.1.0" in content and "kotlin" in content.lower():
+                  updated = content.replace('"2.1.0"', '"2.4.0"').replace("'2.1.0'", "'2.4.0'")
+                  if updated != content:
+                      path.write_text(updated)
+                      changed.append(str(path.relative_to(root)))
+          if not changed:
+              raise SystemExit("Could not locate Kotlin 2.1.0 declaration for LiteRT-LM compatibility")
+          print("Updated Kotlin version in:", ", ".join(changed))
           PY
           test -f "$project_dir/settings.gradle.kts"
           test -f "$project_dir/app/build.gradle.kts"
