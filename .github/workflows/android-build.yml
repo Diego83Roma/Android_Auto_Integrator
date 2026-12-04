@@ -216,7 +216,7 @@ jobs:
             test -s "$RUNNER_TEMP/android-auto-integrator.jks"
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-auto-integrator.jks" >> "$GITHUB_ENV"
             echo "STABLE_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
-            echo "Stable signing key loaded."
+            echo "Stable signing key loaded and ready for APK build."
           else
             echo "STABLE_SIGNING_ENABLED=false" >> "$GITHUB_ENV"
             echo "::warning::Stable signing secrets are not configured. Do not install this temporary-signed APK."
