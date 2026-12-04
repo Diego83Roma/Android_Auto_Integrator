@@ -52,7 +52,7 @@ jobs:
           s = s.replace(anchor, '    private var preparedApkPaths by mutableStateOf<List<String>>(emptyList())\n    private var analysisReport by mutableStateOf<String?>(null)\n    private var showAnalysisDialog by mutableStateOf(false)\n    private var isAnalyzing by mutableStateOf(false)\n    private val analysisExecutor = Executors.newSingleThreadExecutor()\n' + anchor, 1)
           imports_anchor = "import androidx.compose.foundation.layout.*"
           if imports_anchor not in s: raise SystemExit("MainActivity imports anchor missing")
-          s = s.replace(imports_anchor, imports_anchor + "\nimport android.os.Handler\nimport android.os.Looper\nimport java.util.concurrent.Executors", 1)
+          s = s.replace(imports_anchor, imports_anchor + "\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.border\nimport androidx.compose.material3.darkColorScheme\nimport androidx.compose.ui.graphics.Color\nimport android.os.Handler\nimport android.os.Looper\nimport java.util.concurrent.Executors", 1)
           launcher = launcher.replace('status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."', 'preparedApkPaths = files\n                      analysisReport = null\n                      showAnalysisDialog = false\n                      status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."')
           s = s.replace(anchor, launcher + anchor, 1)
           needle = 'Text("Seleziona archivio XAPK / APKS / APKM / ZIP")'
@@ -118,10 +118,14 @@ jobs:
               s = s.replace("import androidx.compose.foundation.layout.*",
                             "import androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.verticalScroll", 1)
           old_column = "Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
-          new_column = "Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
+          new_column = "Column(Modifier.fillMaxSize().background(Color.Black).border(1.dp, Color(0xFF00E676)).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp))"
           if old_column not in s:
               raise SystemExit("Main screen Column anchor missing; refusing unsafe patch")
           s = s.replace(old_column, new_column, 1)
+          theme_old = "MaterialTheme {"
+          theme_new = """MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF00E676), onPrimary = Color(0xFF001B0B), secondary = Color(0xFF69F0AE), onSecondary = Color(0xFF001B0B), background = Color.Black, onBackground = Color.White, surface = Color(0xFF050805), onSurface = Color.White, outline = Color(0xFF00E676))) {"""
+          if theme_old not in s: raise SystemExit("MaterialTheme anchor missing; refusing partial theme")
+          s = s.replace(theme_old, theme_new, 1)
           main.write_text(s)
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
@@ -141,8 +145,8 @@ jobs:
               g = g.replace(marker, marker + '\n    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")', 1)
           # Increment the installable APK version for this inference fix.
           import re
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 15', g)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.9.6"', g)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 16', g)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "0.9.7"', g)
           gradle.write_text(g)
           # Kotlin 2.4 removed the legacy kotlinOptions.jvmTarget setter.
           module_gradle = root / "app/build.gradle.kts"
@@ -198,8 +202,57 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Prepare stable signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" && -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-auto-integrator.jks"
+            test -s "$RUNNER_TEMP/android-auto-integrator.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-auto-integrator.jks" >> "$GITHUB_ENV"
+            echo "STABLE_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
+            echo "Stable signing key loaded."
+          else
+            echo "STABLE_SIGNING_ENABLED=false" >> "$GITHUB_ENV"
+            echo "::warning::Stable signing secrets are not configured. Do not install this temporary-signed APK."
+          fi
+      - name: Configure stable APK signing
+        if: env.STABLE_SIGNING_ENABLED == 'true'
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          cat >> app/build.gradle.kts <<'KOTLIN'
+          android {
+              signingConfigs {
+                  create("stableDebug") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("stableDebug")
+                  }
+              }
+          }
+          KOTLIN
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle --no-daemon assembleDebug
       - name: Verify APK artifact
         run: test -s "${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk"
