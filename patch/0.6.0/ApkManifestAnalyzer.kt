@@ -41,13 +41,37 @@ class ApkManifestAnalyzer(private val context: android.content.Context) {
                 null
             }
 
+            fileDetails += "${file.name} | dimensione=${file.length()} byte"
             if (info == null) {
-                reports += "FILE ${index + 1}: Android non ha riconosciuto un APK valido."
+                // PackageManager can fail to decode a valid split APK or an archive
+                // copied from an installed package. Validate the ZIP/APK structure
+                // independently so parser failure is never mislabeled as an invalid APK.
+                try {
+                    ZipFile(file).use { zip ->
+                        val names = zip.entries().asSequence().filterNot { it.isDirectory }
+                            .map { it.name }.toList()
+                        val hasManifest = names.contains("AndroidManifest.xml")
+                        val dex = names.filter { it.matches(Regex("classes(\\d*)\\.dex")) }
+                        val hasResources = names.contains("resources.arsc")
+                        if (hasManifest) {
+                            archiveNotes += "FILE ${index + 1}: archivio APK ZIP leggibile; AndroidManifest.xml presente; DEX=${dex.size}; resources.arsc=$hasResources."
+                            archiveNotes += "FILE ${index + 1}: PackageManager non ha esposto i metadati del Manifest. Il file NON viene classificato come APK non valido; possibile split APK o limite del parser."
+                            dex.forEach { dexEntries += it }
+                            names.filter { it.endsWith(".xml", ignoreCase = true) && (it.startsWith("res/") || it.startsWith("assets/")) }
+                                .forEach { xmlEntries += it }
+                            names.filter { it.startsWith("lib/") && it.endsWith(".so", ignoreCase = true) }
+                                .forEach { nativeLibraries += it }
+                        } else {
+                            reports += "FILE ${index + 1}: archivio ZIP leggibile ma AndroidManifest.xml non presente; non è stato riconosciuto come APK autonomo."
+                        }
+                    }
+                } catch (zipError: Exception) {
+                    reports += "FILE ${index + 1}: non è stato possibile aprire il contenitore come ZIP/APK: ${zipError.message ?: zipError.javaClass.simpleName}"
+                }
                 return@forEachIndexed
             }
 
             packages += info.packageName ?: "pacchetto sconosciuto"
-            fileDetails += "${file.name} | dimensione=${file.length()} byte"
             appDetails += "${info.packageName} | versione=${info.versionName ?: "non dichiarata"} | versionCode=${info.versionCode}"
             info.applicationInfo?.let { appInfo ->
                 appDetails += "SDK min=${appInfo.minSdkVersion} | target=${appInfo.targetSdkVersion}"
