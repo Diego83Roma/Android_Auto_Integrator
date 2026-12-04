@@ -43,7 +43,7 @@ import kotlinx.coroutines.runBlocking
 private const val LOCAL_MODEL_FILE = "Qwen3-0.6B.litertlm"
 private const val LOCAL_MODEL_URL =
     "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
-private const val MAX_LOCAL_PROMPT_CHARS = 24000
+private const val MAX_LOCAL_REPORT_CHARS = 5000
 
 @Composable
 fun OnDeviceAiPanel(report: String) {
@@ -58,13 +58,10 @@ fun OnDeviceAiPanel(report: String) {
     var answer by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var engine by remember { mutableStateOf<Engine?>(null) }
-    var conversation by remember { mutableStateOf<Conversation?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
             executor.execute {
-                runCatching { conversation?.close() }
-                conversation = null
                 runCatching { engine?.close() }
                 engine = null
                 executor.shutdown()
@@ -131,23 +128,8 @@ fun OnDeviceAiPanel(report: String) {
                 )
                 try {
                     loadedEngine.initialize()
-                    val loadedConversation = loadedEngine.createConversation(
-                        ConversationConfig(
-                            systemInstruction = Contents.of(
-                                "Sei un analista Android esperto. Esamina rapporti statici di APK in italiano. " +
-                                "Distingui fatti, indizi e ipotesi. Valuta separatamente Android Auto Media, " +
-                                "AndroidX Car App, Navigation e Projection. MediaProjection non equivale a " +
-                                "Android Auto Projection. Non garantire approvazione Google. Non inventare " +
-                                "componenti mancanti: indica le prove e i controlli necessari. " +
-                                "Proponi modifiche reversibili al progetto sorgente, mai patch dirette " +
-                                "all'APK originale. Struttura: Sintesi, Evidenze, Lacune, Modifiche proposte, " +
-                                "Test, Rischi e limiti."
-                            )
-                        )
-                    )
                     mainHandler.post {
                         engine = loadedEngine
-                        conversation = loadedConversation
                         ready = true
                         downloading = false
                         progress = 1f
@@ -174,6 +156,14 @@ fun OnDeviceAiPanel(report: String) {
         answer = ""
         error = null
         status = "Analisi AI in esecuzione sul dispositivo…"
+        // Il modello Qwen3 0.6B ha una finestra di contesto limitata: inviamo un estratto
+        // iniziale + finale per non superare il contesto e conservare le sezioni conclusive.
+        val boundedReport = if (report.length <= MAX_LOCAL_REPORT_CHARS) {
+            report
+        } else {
+            report.take(3500) + "\n\n[... rapporto abbreviato per il contesto del modello ...]\n\n" +
+                report.takeLast(1500)
+        }
         val prompt = """
 Analizza il seguente rapporto generato da Android Auto Integrator relativo a un APK qualsiasi.
 Il progetto è universale: non presumere che l'app sia Fermata Auto.
@@ -187,15 +177,34 @@ ${report.take(MAX_LOCAL_PROMPT_CHARS)}
 """.trimIndent()
         executor.execute {
             try {
-                val output = StringBuilder()
-                runBlocking {
-                    checkNotNull(conversation).sendMessageAsync(prompt).collect { chunk ->
-                        output.append(chunk.toString())
-                        val snapshot = output.toString()
-                        mainHandler.post { answer = snapshot }
+                val activeEngine = checkNotNull(engine) { "Motore AI non disponibile." }
+                // Ogni richiesta usa una conversazione nuova: dopo un errore di contesto
+                // LiteRT-LM può lasciare la conversazione precedente in stato non recuperabile.
+                val activeConversation = activeEngine.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of(
+                            "Sei un analista Android esperto. Rispondi in italiano in modo conciso. " +
+                            "Distingui fatti, indizi e ipotesi. Valuta separatamente Android Auto Media, " +
+                            "AndroidX Car App, Navigation e Projection. MediaProjection non equivale a " +
+                            "Android Auto Projection. Non garantire approvazione Google e non inventare " +
+                            "componenti mancanti. Proponi solo verifiche e modifiche reversibili al progetto, " +
+                            "mai patch dirette all'APK originale. Limita la risposta a circa 500 parole."
+                        )
+                    )
+                )
+                try {
+                    val output = StringBuilder()
+                    runBlocking {
+                        activeConversation.sendMessageAsync(prompt).collect { chunk ->
+                            output.append(chunk.toString())
+                            val snapshot = output.toString()
+                            mainHandler.post { answer = snapshot }
+                        }
                     }
+                    mainHandler.post { busy = false; status = "Analisi locale completata." }
+                } finally {
+                    runCatching { activeConversation.close() }
                 }
-                mainHandler.post { busy = false; status = "Analisi locale completata." }
             } catch (t: Throwable) {
                 mainHandler.post {
                     busy = false
