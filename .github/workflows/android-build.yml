@@ -49,11 +49,11 @@ jobs:
               }
           '''
           if anchor not in s: raise SystemExit("MainActivity status anchor missing")
-          s = s.replace(anchor, '    private var preparedApkPaths by mutableStateOf<List<String>>(emptyList())\n    private var analysisReport by mutableStateOf<String?>(null)\n    private var isAnalyzing by mutableStateOf(false)\n    private val analysisExecutor = Executors.newSingleThreadExecutor()\n' + anchor, 1)
+          s = s.replace(anchor, '    private var preparedApkPaths by mutableStateOf<List<String>>(emptyList())\n    private var analysisReport by mutableStateOf<String?>(null)\n    private var showAnalysisDialog by mutableStateOf(false)\n    private var isAnalyzing by mutableStateOf(false)\n    private val analysisExecutor = Executors.newSingleThreadExecutor()\n' + anchor, 1)
           imports_anchor = "import androidx.compose.foundation.layout.*"
           if imports_anchor not in s: raise SystemExit("MainActivity imports anchor missing")
           s = s.replace(imports_anchor, imports_anchor + "\nimport android.os.Handler\nimport android.os.Looper\nimport java.util.concurrent.Executors", 1)
-          launcher = launcher.replace('status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."', 'preparedApkPaths = files\n                      status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."')
+          launcher = launcher.replace('status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."', 'preparedApkPaths = files\n                      analysisReport = null\n                      showAnalysisDialog = false\n                      status = "Preparati ${files.size} APK di $label ($pkg). Copie temporanee pronte per l\'analisi."')
           s = s.replace(anchor, launcher + anchor, 1)
           needle = 'Text("Seleziona archivio XAPK / APKS / APKM / ZIP")'
           idx = s.index(needle)
@@ -82,6 +82,7 @@ jobs:
                                 }.getOrElse { "Analisi non riuscita: ${it.message ?: it.javaClass.simpleName}" }
                                 Handler(Looper.getMainLooper()).post {
                                     analysisReport = report
+                                    showAnalysisDialog = true
                                     isAnalyzing = false
                                     status = "Analisi completata."
                                 }
@@ -91,9 +92,9 @@ jobs:
           '''
           s = s.replace(button, button + analysis_button, 1)
           dialog = '''
-                    if (analysisReport != null) {
+                    if (showAnalysisDialog && analysisReport != null) {
                         AlertDialog(
-                            onDismissRequest = { analysisReport = null },
+                            onDismissRequest = { showAnalysisDialog = false },
                             title = { Text("Rapporto analisi APK") },
                             text = { Text(analysisReport.orEmpty(), modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) },
                             confirmButton = {
@@ -103,7 +104,7 @@ jobs:
                                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Report analisi APK", analysisReport.orEmpty()))
                                         android.widget.Toast.makeText(this@MainActivity, "Report copiato negli appunti", android.widget.Toast.LENGTH_SHORT).show()
                                     }) { Text("Copia report completo") }
-                                    TextButton(onClick = { analysisReport = null }) { Text("Chiudi") }
+                                    TextButton(onClick = { showAnalysisDialog = false }) { Text("Chiudi") }
                                 }
                             }
                         )
